@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from src.data import load_data, split_data
-from src.evaluate import evaluate_model
-from src.train import train_model
+from src.mlops_projekt.data import load_data, split_data
+from src.mlops_projekt.evaluate import evaluate_model
+from src.mlops_projekt.train import train_model
 
 
 def test_load_data():
@@ -20,7 +20,7 @@ def test_load_data():
 def test_ksztalt_predykcji():
     """Test kontraktu: ksztalt i dziedzina predykcji."""
     X, y = load_data()
-    X_train, X_test, y_train, y_test = split_data(X, y)
+    X_train, X_test, y_train, _y_test = split_data(X, y)
     model = train_model(X_train, y_train)
     predykcje = model.predict(X_test)
     # Liczba predykcji musi odpowiadac liczbie obserwacji testowych
@@ -58,15 +58,17 @@ def test_split_data_stratification():
     X, y = load_data()
 
     # Obliczamy początkowe proporcje klas w całej populacji
-    classes, counts = np.unique(y, return_counts=True)
+    _classes, counts = np.unique(y, return_counts=True)
     original_proportions = counts / len(y)
 
-    X_train, X_test, y_train, y_test = split_data(X, y, test_size=0.3, random_state=42)
+    _X_train, _X_test, y_train, y_test = split_data(
+        X, y, test_size=0.3, random_state=42
+    )
 
-    train_classes, train_counts = np.unique(y_train, return_counts=True)
+    _train_classes, train_counts = np.unique(y_train, return_counts=True)
     train_proportions = train_counts / len(y_train)
 
-    test_classes, test_counts = np.unique(y_test, return_counts=True)
+    _test_classes, test_counts = np.unique(y_test, return_counts=True)
     test_proportions = test_counts / len(y_test)
 
     np.testing.assert_allclose(train_proportions, original_proportions, atol=0.05)

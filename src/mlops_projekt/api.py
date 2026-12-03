@@ -1,14 +1,26 @@
+import os
 from contextlib import asynccontextmanager
+from http.client import HTTPException
+from pathlib import Path
 
 import mlflow.sklearn
 import numpy as np
+import yaml
 from fastapi import FastAPI
+from mlflow.tracking import MlflowClient
 from pydantic import BaseModel, Field
 
-MLFLOW_URI = "http://127.0.0.1:5000"
-NAZWA_MODELU = "klasyfikator-nowotworow"
-ALIAS_MODELU = "champion"
-LICZBA_CECH = 30
+# Sciezka do pliku konfiguracyjnego w katalogu glownym projektu
+SCIEZKA_KONFIGURACJI = Path(__file__).resolve().parent.parent.parent / "config.yaml"
+
+# Wczytanie konfiguracji z pliku YAML
+with open(SCIEZKA_KONFIGURACJI, "r", encoding="utf-8") as plik:
+    config = yaml.safe_load(plik)
+
+MLFLOW_URI = os.getenv("MLFLOW_URI", config["mlflow"]["tracking_uri"])
+NAZWA_MODELU = config["model"]["nazwa"]
+ALIAS_MODELU = config["model"]["alias"]
+LICZBA_CECH = config["model"]["liczba_cech"]
 
 
 @asynccontextmanager
@@ -42,6 +54,16 @@ class OdpowiedzPredykcji(BaseModel):
     )
 
 
+class OdpowiedzInfoModelu(BaseModel):
+    nazwa_modelu: str = Field(description="Nazwa zarejestrowanego modelu w MLflow")
+    wersja: str = Field(description="Numer wersji modelu wskazywanej przez alias")
+    alias: str = Field(description="Alias wskazujący wersję modelu")
+    metryki: dict[str, float] = Field(
+        default_factory=dict,
+        description="Metryki jakości zapisane w uruchomieniu (run) MLflow",
+    )
+
+
 app = FastAPI(
     title="API projektu semestralnego",
     description="Serwowanie modelu klasyfikacyjnego z rejestru MLflow",
@@ -64,4 +86,34 @@ def predict(zadanie: ZadaniePredykcji):
     return OdpowiedzPredykcji(
         klasa=klasa,
         prawdopodobienstwo=float(prawdopodobienstwa[klasa]),
+    )
+
+
+@app.get("/model-info", response_model=OdpowiedzInfoModelu)
+def model_info():
+    if getattr(app.state, "model", None) is None:
+        raise HTTPException(status_code=503, detail="Model nie jest załadowany")
+
+    klient: MlflowClient = getattr(app.state, "klient_mlflow", None) or MlflowClient(
+        tracking_uri=MLFLOW_URI
+    )
+
+    try:
+        wersja_modelu = klient.get_model_version_by_alias(NAZWA_MODELU, ALIAS_MODELU)
+        uruchomienie = klient.get_run(wersja_modelu.run_id)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Nie udało się pobrać informacji o modelu z MLflow: {exc}",
+        ) from exc
+
+    metryki = {
+        klucz: float(wartosc) for klucz, wartosc in uruchomienie.data.metrics.items()
+    }
+
+    return OdpowiedzInfoModelu(
+        nazwa_modelu=wersja_modelu.name,
+        wersja=str(wersja_modelu.version),
+        alias=ALIAS_MODELU,
+        metryki=metryki,
     )
