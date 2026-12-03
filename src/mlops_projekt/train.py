@@ -1,16 +1,28 @@
+import os
+from pathlib import Path
+
 import mlflow
 import optuna
+import yaml
 from sklearn.ensemble import RandomForestClassifier
 
 from src.mlops_projekt.data import load_data, split_data
 from src.mlops_projekt.evaluate import evaluate_model
 
-STORAGE = "sqlite:///optuna.db"
-STUDY_NAME = "klasyfikator-nowotworow"
-TRACKING_URI = "http://127.0.0.1:5000"
-NAZWA_MODELU = "klasyfikator-nowotworow"
+# Sciezka do pliku konfiguracyjnego w katalogu glownym projektu
+SCIEZKA_KONFIGURACJI = Path(__file__).resolve().parent.parent.parent / "config.yaml"
 
-DOMYSLNE_PARAMETRY = {"n_estimators": 100, "max_depth": 5}
+# Wczytanie konfiguracji z pliku YAML
+with open(SCIEZKA_KONFIGURACJI, "r", encoding="utf-8") as plik:
+    config = yaml.safe_load(plik)
+
+STORAGE = config["tuning"]["storage"]
+STUDY_NAME = config["tuning"]["study_name"]
+TRACKING_URI = os.getenv("MLFLOW_URI", config["mlflow"]["tracking_uri"])
+NAZWA_MODELU = config["model"]["nazwa"]
+NAZWA_EKSPERYMENTU = config["mlflow"]["experiment_name"]
+
+DOMYSLNE_PARAMETRY = config["training"]["default_params"]
 
 
 def get_best_params():
@@ -39,7 +51,7 @@ def main():
     accuracy = evaluate_model(model, X_test, y_test)
     print(f"Trafnosc modelu na zbiorze testowym: {accuracy:.4f}")
     mlflow.set_tracking_uri(TRACKING_URI)
-    mlflow.set_experiment("trening-finalny")
+    mlflow.set_experiment("NAZWA_EKSPERYMENTU")
     with mlflow.start_run():
         mlflow.log_params(params)
         mlflow.log_metric("accuracy", accuracy)
