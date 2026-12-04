@@ -1,14 +1,15 @@
 import os
 from contextlib import asynccontextmanager
-from http.client import HTTPException
 from pathlib import Path
 
 import mlflow.sklearn
 import numpy as np
 import yaml
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from mlflow.tracking import MlflowClient
 from pydantic import BaseModel, Field
+
+from src.mlops_projekt import db
 
 # Sciezka do pliku konfiguracyjnego w katalogu glownym projektu
 SCIEZKA_KONFIGURACJI = Path(__file__).resolve().parent.parent.parent / "config.yaml"
@@ -31,6 +32,15 @@ async def lifespan(app: FastAPI):
         f"models:/{NAZWA_MODELU}@{ALIAS_MODELU}"
     )
     print("Model został pomyślnie załadowany z mlflow.")
+
+    # Konfiguracja bazy danych, jesli srodowisko ja udostepnia
+    app.state.db_dsn = db.pobierz_dsn()
+    if app.state.db_dsn:
+        db.inicjalizuj_baze(app.state.db_dsn)
+    else:
+        print(
+            "Ostrzezenie: brak DATABASE_URL, historia predykcji nie bedzie zapisywana"
+        )
 
     yield
     app.state.model = None
@@ -83,6 +93,9 @@ def predict(zadanie: ZadaniePredykcji):
     obserwacja = np.array(zadanie.cechy).reshape(1, -1)
     klasa = int(app.state.model.predict(obserwacja)[0])
     prawdopodobienstwa = app.state.model.predict_proba(obserwacja)[0]
+    # Zapis predykcji do bazy, o ile baza jest skonfigurowana
+    if app.state.db_dsn:
+        db.zapisz_predykcje(app.state.db_dsn, zadanie.cechy, int(klasa))
     return OdpowiedzPredykcji(
         klasa=klasa,
         prawdopodobienstwo=float(prawdopodobienstwa[klasa]),
@@ -117,3 +130,14 @@ def model_info():
         alias=ALIAS_MODELU,
         metryki=metryki,
     )
+
+
+@app.get("/history")
+def historia(limit: int = 10):
+    """Zwraca ostatnie predykcje zapisane w bazie danych."""
+    if not app.state.db_dsn:
+        raise HTTPException(
+            status_code=503,
+            detail="Baza danych nie jest skonfigurowana",
+        )
+    return {"rekordy": db.pobierz_historie(app.state.db_dsn, limit)}
