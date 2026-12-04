@@ -1,35 +1,43 @@
-PYTHON = python
-KATALOGI = src/ tests/
+SHELL := /bin/sh
+UV := $(shell command -v uv 2>/dev/null)
+RUN := $(if $(UV),uv run,)
 
-.PHONY: install data lint format test tune train clean all
+KATALOGI := src/ tests/
+
+.PHONY: install data lint format test tune train serve clean all
 
 install:
-	uv sync
+	@if [ -n "$(UV)" ]; then \
+		uv sync; \
+	else \
+		python -m pip install --upgrade pip && pip install -r requirements-ci.txt; \
+	fi
 
 data:
-	uv run dvc pull
+	$(RUN) dvc pull
 
 lint:
-	uv run ruff check $(KATALOGI)
+	$(RUN) ruff check $(KATALOGI)
 
 format:
-	uv run ruff format $(KATALOGI)
-	uv run ruff check --fix $(KATALOGI)
+	$(RUN) ruff format $(KATALOGI)
+	$(RUN) ruff check --fix $(KATALOGI)
 
 test:
-	uv run pytest tests/ -v
+	$(RUN) pytest tests/ -v
 
-tune: data
-	uv run -m mlops_projekt.tune
+tune:
+	$(RUN) python -m src.mlops_projekt.tune
 
-train: data
-	uv run -m mlops_projekt.train
+train:
+	$(RUN) python -m src.mlops_projekt.train
+
+serve:
+	$(RUN) uvicorn src.mlops_projekt.api:app --host 127.0.0.1 --port 8000 --reload
 
 clean:
 	find . -type d -name "__pycache__" -exec rm -rf {} +
-	rm -rf .pytest_cache .ruff_cache
+	find . -type d -name ".pytest_cache" -exec rm -rf {} +
+	find . -type d -name ".ruff_cache" -exec rm -rf {} +
 
-serve:
-	uv run uvicorn mlops_projekt.api:app --host 127.0.0.1 --port 8000 --reload
-
-all: lint test train
+all: lint test
