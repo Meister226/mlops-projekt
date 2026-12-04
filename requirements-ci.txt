@@ -1,0 +1,12 @@
+ruff
+pytest
+httpx
+fastapi
+pydantic
+pyyaml
+numpy
+scikit-learn
+mlflow
+optuna
+optuna-integration
+psycopg2-binary
