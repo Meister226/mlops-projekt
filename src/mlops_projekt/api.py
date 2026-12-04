@@ -28,22 +28,27 @@ LICZBA_CECH = config["model"]["liczba_cech"]
 async def lifespan(app: FastAPI):
     """Ladowanie modelu przy starcie aplikacji i sprzatanie przy zamknieciu."""
     mlflow.set_tracking_uri(MLFLOW_URI)
-    app.state.model = mlflow.sklearn.load_model(
-        f"models:/{NAZWA_MODELU}@{ALIAS_MODELU}"
-    )
-    print("Model został pomyślnie załadowany z mlflow.")
+    if getattr(app.state, "model", None) is None:
+        app.state.model = mlflow.sklearn.load_model(
+            f"models:/{NAZWA_MODELU}@{ALIAS_MODELU}"
+        )
+        print("Model został pomyślnie załadowany z mlflow.")
 
     # Konfiguracja bazy danych, jesli srodowisko ja udostepnia
-    app.state.db_dsn = db.pobierz_dsn()
-    if app.state.db_dsn:
-        db.inicjalizuj_baze(app.state.db_dsn)
+    db_dsn = db.pobierz_dsn()
+    app.state.db_dsn = db_dsn
+    if db_dsn:
+        db.inicjalizuj_baze(db_dsn)
     else:
         print(
             "Ostrzezenie: brak DATABASE_URL, historia predykcji nie bedzie zapisywana"
         )
 
-    yield
-    app.state.model = None
+    try:
+        yield
+    finally:
+        app.state.model = None
+        app.state.db_dsn = None
 
 
 class ZadaniePredykcji(BaseModel):
@@ -90,12 +95,19 @@ def health():
 
 @app.post("/predict", response_model=OdpowiedzPredykcji)
 def predict(zadanie: ZadaniePredykcji):
+    model = getattr(app.state, "model", None)
+    if model is None:
+        raise HTTPException(status_code=503, detail="Model nie jest załadowany")
+
     obserwacja = np.array(zadanie.cechy).reshape(1, -1)
-    klasa = int(app.state.model.predict(obserwacja)[0])
-    prawdopodobienstwa = app.state.model.predict_proba(obserwacja)[0]
+    klasa = int(model.predict(obserwacja)[0])
+    prawdopodobienstwa = model.predict_proba(obserwacja)[0]
+
     # Zapis predykcji do bazy, o ile baza jest skonfigurowana
-    if app.state.db_dsn:
-        db.zapisz_predykcje(app.state.db_dsn, zadanie.cechy, int(klasa))
+    db_dsn = getattr(app.state, "db_dsn", None)
+    if db_dsn:
+        db.zapisz_predykcje(db_dsn, zadanie.cechy, klasa)
+
     return OdpowiedzPredykcji(
         klasa=klasa,
         prawdopodobienstwo=float(prawdopodobienstwa[klasa]),
