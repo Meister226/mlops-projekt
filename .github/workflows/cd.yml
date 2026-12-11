@@ -39,4 +39,5 @@ jobs:
           # Pominiecie podatnosci, dla ktorych nie istnieje jeszcze poprawka.
           ignore-unfixed: true
           vuln-type: os,library
-          severity: CRITICAL,HIGH
+          severity: CRITICAL,HIGH,MEDIUM,LOW
+          ignore-unfixed: false
