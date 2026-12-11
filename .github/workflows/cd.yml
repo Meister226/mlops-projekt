@@ -36,8 +36,7 @@ jobs:
           format: table
           # Kod wyjscia rozny od zera przerywa caly przeplyw.
           exit-code: "1"
-          # Pominiecie podatnosci, dla ktorych nie istnieje jeszcze
-          poprawka.
+          # Pominiecie podatnosci, dla ktorych nie istnieje jeszcze poprawka.
           ignore-unfixed: true
           vuln-type: os,library
           severity: CRITICAL,HIGH
