@@ -40,4 +40,7 @@ clean:
 	find . -type d -name ".pytest_cache" -exec rm -rf {} +
 	find . -type d -name ".ruff_cache" -exec rm -rf {} +
 
+export-model:
+	$(RUN) python -m src.mlops_projekt.export_model
+
 all: lint test
