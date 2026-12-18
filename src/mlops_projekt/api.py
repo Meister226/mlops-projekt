@@ -22,26 +22,35 @@ MLFLOW_URI = os.getenv("MLFLOW_URI", config["mlflow"]["tracking_uri"])
 NAZWA_MODELU = config["model"]["nazwa"]
 ALIAS_MODELU = config["model"]["alias"]
 LICZBA_CECH = config["model"]["liczba_cech"]
+ZRODLO_MODELU = os.getenv("ZRODLO_MODELU", "lokalne")
+SCIEZKA_MODELU = os.getenv("SCIEZKA_MODELU", "artefakty")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Ladowanie modelu przy starcie aplikacji i sprzatanie przy zamknieciu."""
-    mlflow.set_tracking_uri(MLFLOW_URI)
+    """Ładowanie modelu przy starcie aplikacji i sprzątanie przy zamknięciu."""
     if getattr(app.state, "model", None) is None:
-        app.state.model = mlflow.sklearn.load_model(
-            f"models:/{NAZWA_MODELU}@{ALIAS_MODELU}"
-        )
-        print("Model został pomyślnie załadowany z mlflow.")
+        if ZRODLO_MODELU == "rejestr":
+            mlflow.set_tracking_uri(MLFLOW_URI)
+            identyfikator = f"models:/{NAZWA_MODELU}@{ALIAS_MODELU}"
+        elif ZRODLO_MODELU == "lokalne":
+            identyfikator = SCIEZKA_MODELU
+        else:
+            raise RuntimeError(
+                f"Nieznane źródło modelu: {ZRODLO_MODELU}. "
+                "Dozwolone wartości: lokalne, rejestr."
+            )
 
-    # Konfiguracja bazy danych, jesli srodowisko ja udostepnia
-    db_dsn = db.pobierz_dsn()
-    app.state.db_dsn = db_dsn
-    if db_dsn:
-        db.inicjalizuj_baze(db_dsn)
+        app.state.model = mlflow.sklearn.load_model(identyfikator)
+        print(f"Model został pomyślnie załadowany ze źródła: {identyfikator}")
+
+    # Konfiguracja bazy danych, jeśli środowisko ją udostępnia
+    app.state.db_dsn = db.pobierz_dsn()
+    if app.state.db_dsn:
+        db.inicjalizuj_baze(app.state.db_dsn)
     else:
         print(
-            "Ostrzezenie: brak DATABASE_URL, historia predykcji nie bedzie zapisywana"
+            "Ostrzeżenie: brak DATABASE_URL, historia predykcji nie będzie zapisywana"
         )
 
     try:
